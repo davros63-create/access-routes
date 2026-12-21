@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Step-Free">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#0b4f9c">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Step-Free Routes</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --blue:#0b4f9c; --green:#1a7f37; --amber:#b86e00; --orange:#d9480f; --red:#b00020; --grey:#5f6368; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; }
+  body { font: 18px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:#111;
+         display:flex; flex-direction:column; height:100dvh; background:#fff; }
+  header { padding: calc(env(safe-area-inset-top) + 8px) 10px 8px; background:#f3f6fa; border-bottom:1px solid #ccd; }
+  .row { display:flex; gap:8px; align-items:center; margin-bottom:6px; }
+  .row label.pin { width:30px; height:30px; border-radius:50%; color:#fff; font-weight:700; display:flex;
+                   align-items:center; justify-content:center; flex:none; }
+  .pin.a { background:var(--green); } .pin.b { background:var(--red); }
+  input[type=search], input[type=text], select { font-size:18px; padding:10px; border:2px solid #889; border-radius:10px;
+                   width:100%; min-height:48px; background:#fff; }
+  input:focus, select:focus, button:focus-visible { outline:3px solid #ffbf47; outline-offset:1px; }
+  button { font-size:18px; min-height:48px; min-width:48px; border-radius:10px; border:2px solid var(--blue);
+           background:#fff; color:var(--blue); font-weight:600; padding:0 12px; cursor:pointer; }
+  button.primary { background:var(--blue); color:#fff; }
+  .actions { display:flex; gap:8px; }
+  .actions .primary { flex:1; }
+  .suggest { list-style:none; margin:0 0 6px 38px; padding:0; border:2px solid #889; border-radius:10px; background:#fff;
+             max-height:40vh; overflow:auto; }
+  .suggest:empty { display:none; }
+  .suggest button { width:100%; text-align:left; border:0; border-bottom:1px solid #ddd; border-radius:0; color:#111;
+                    font-weight:400; padding:10px; }
+  #map { flex:1; min-height:200px; }
+  #sheet { max-height:45dvh; overflow:auto; border-top:2px solid #ccd; background:#fff;
+           padding:8px 12px calc(env(safe-area-inset-bottom) + 10px); }
+  #sheet:empty { display:none; }
+  #status { padding:6px 12px; font-weight:600; }
+  #status:empty { display:none; }
+  #status.error { background:#fde8ea; color:var(--red); }
+  #status.info { background:#e8f0fb; color:var(--blue); }
+  .card { border:2px solid #ccd; border-radius:12px; padding:10px 12px; margin:8px 0; }
+  .card.selected { border-color:var(--blue); box-shadow:0 0 0 2px var(--blue) inset; }
+  .card h3 { margin:0 0 4px; font-size:19px; }
+  .card ul { margin:4px 0; padding-left:20px; }
+  .warn { color:var(--red); font-weight:600; }
+  .legend { display:flex; flex-wrap:wrap; gap:10px; font-size:15px; margin:4px 0; }
+  .legend span::before { content:""; display:inline-block; width:22px; height:8px; border-radius:4px; margin-right:4px;
+                         vertical-align:middle; background:var(--c); }
+  .badge { display:inline-block; padding:2px 8px; border-radius:8px; color:#fff; font-size:15px; font-weight:700; }
+  .b-yes { background:var(--green); } .b-limited { background:var(--amber); } .b-no { background:var(--red); }
+  .b-unknown { background:var(--grey); }
+  details summary { min-height:44px; display:flex; align-items:center; font-weight:600; color:var(--blue); cursor:pointer; }
+  ol.steps { padding-left:24px; margin:0; } ol.steps li { margin:4px 0; }
+  dialog { border:0; border-radius:14px; padding:16px; width:min(560px, 94vw); max-height:90dvh; }
+  dialog::backdrop { background:rgba(0,0,0,.45); }
+  dialog h2 { margin-top:0; }
+  dialog label.f { display:block; font-weight:600; margin:12px 0 4px; }
+  dialog .hint { font-size:15px; color:#444; margin:4px 0; }
+  .check { display:flex; gap:10px; align-items:center; margin:10px 0; min-height:44px; }
+  .check input { width:26px; height:26px; }
+  .toggles { display:flex; gap:8px; align-items:center; font-size:16px; }
+  .toggles .check { margin:0; }
+  .popup-btns button { display:block; width:100%; margin:6px 0; }
+  .leaflet-popup-content { font-size:17px; margin:10px; }
+  .pinicon { border-radius:50%; color:#fff; font-weight:700; text-align:center; line-height:30px; border:2px solid #fff;
+             box-shadow:0 1px 4px rgba(0,0,0,.5); font-size:16px; }
+  .sr { position:absolute; left:-9999px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <label class="pin a" for="from" aria-hidden="true">A</label>
+    <input id="from" type="search" placeholder="Start: search address or place" autocomplete="off" enterkeyhint="search" aria-label="Start location">
+    <button id="locate" aria-label="Use my current location as start" title="Use my location">📍</button>
+  </div>
+  <ul class="suggest" id="suggest-from" aria-label="Start suggestions"></ul>
+  <div class="row">
+    <label class="pin b" for="to" aria-hidden="true">B</label>
+    <input id="to" type="search" placeholder="Destination: search address or place" autocomplete="off" enterkeyhint="search" aria-label="Destination">
+    <button id="swap" aria-label="Swap start and destination" title="Swap">⇅</button>
+  </div>
+  <ul class="suggest" id="suggest-to" aria-label="Destination suggestions"></ul>
+  <div class="actions">
+    <button class="primary" id="go">Find step-free route</button>
+    <button id="settingsBtn" aria-label="My chair settings" title="My chair settings">⚙️</button>
+  </div>
+  <div class="toggles">
+    <label class="check"><input type="checkbox" id="showBarriers"> Show stairs &amp; entrances on map</label>
+  </div>
+</header>
+<div id="status" role="status" aria-live="polite"></div>
+<div id="map" role="application" aria-label="Map. Tap a spot to set start, destination, or see what is there."></div>
+<section id="sheet" aria-label="Results"></section>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <form method="dialog" id="settingsForm">
+    <h2 id="settingsTitle">My chair settings</h2>
+    <label class="f" for="apiKey">OpenRouteService key</label>
+    <input id="apiKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your free key here">
+    <p class="hint">Free from <a href="https://openrouteservice.org/dev/#/signup" target="_blank" rel="noopener">openrouteservice.org</a>. It is saved only on this phone.</p>
+
+    <label class="f" for="incline">Steepest slope I can manage</label>
+    <select id="incline">
+      <option value="3">Up to 3% – very flat only</option>
+      <option value="6">Up to 6% – about footpath/ramp standard (recommended)</option>
+      <option value="10">Up to 10% – moderate hills</option>
+      <option value="15">Up to 15% – steep hills</option>
+    </select>
+    <p class="hint">Slope data comes from satellite elevation, so short steep bits (like driveways) may be missed.</p>
+
+    <label class="f" for="kerb">Highest kerb I can get over</label>
+    <select id="kerb">
+      <option value="0.03">3 cm or less</option>
+      <option value="0.06">6 cm or less</option>
+      <option value="0.1">10 cm or less</option>
+    </select>
+
+    <label class="f" for="surface">Surfaces</label>
+    <select id="surface">
+      <option value="paving_stones">Smooth only (asphalt, concrete, pavers)</option>
+      <option value="cobblestone:flattened">Allow smooth cobbles</option>
+      <option value="sett">Allow rougher cobbles/setts</option>
+    </select>
+
+    <label class="f" for="width">My chair needs paths at least</label>
+    <select id="width">
+      <option value="">No minimum</option>
+      <option value="0.9">0.9 m wide</option>
+      <option value="1">1.0 m wide</option>
+      <option value="1.2">1.2 m wide</option>
+    </select>
+
+    <label class="check"><input type="checkbox" id="knownSurface"> Only use paths where the surface is known (safer, but fewer routes)</label>
+    <label class="check"><input type="checkbox" id="alternatives"> Show alternative routes</label>
+
+    <div class="actions" style="margin-top:14px">
+      <button class="primary" value="save" id="saveSettings">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const ORS = 'https://api.openrouteservice.org';
+const OVERPASS = 'https://overpass-api.de/api/interpreter';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- Settings ----------
+const DEFAULTS = { incline:'6', kerb:'0.03', surface:'cobblestone:flattened', width:'', knownSurface:false, alternatives:true };
+let settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('sf_settings') || '{}'));
+let apiKey = localStorage.getItem('sf_key') || '';
+
+function openSettings() {
+  $('#apiKey').value = apiKey;
+  for (const k of ['incline','kerb','surface','width']) $('#' + k).value = settings[k];
+  $('#knownSurface').checked = settings.knownSurface;
+  $('#alternatives').checked = settings.alternatives;
+  $('#settings').showModal();
+}
+$('#settingsForm').addEventListener('submit', () => {
+  apiKey = $('#apiKey').value.trim();
+  localStorage.setItem('sf_key', apiKey);
+  for (const k of ['incline','kerb','surface','width']) settings[k] = $('#' + k).value;
+  settings.knownSurface = $('#knownSurface').checked;
+  settings.alternatives = $('#alternatives').checked;
+  localStorage.setItem('sf_settings', JSON.stringify(settings));
+  status(apiKey ? 'Settings saved.' : 'Add your OpenRouteService key to find routes.', apiKey ? 'info' : 'error');
+  if (apiKey && points.from && points.to) findRoute();
+});
+$('#settingsBtn').onclick = openSettings;
+
+function status(msg, kind = 'info') {
+  const el = $('#status'); el.textContent = msg || ''; el.className = msg ? kind : '';
+}
+
+// ---------- Map ----------
+const saved = JSON.parse(localStorage.getItem('sf_view') || 'null');
+const map = L.map('map').setView(saved ? [saved.lat, saved.lng] : [-33.8688, 151.2093], saved ? saved.z : 14);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · Routing © <a href="https://openrouteservice.org">openrouteservice</a>'
+}).addTo(map);
+map.on('moveend', () => {
+  const c = map.getCenter();
+  localStorage.setItem('sf_view', JSON.stringify({ lat: c.lat, lng: c.lng, z: map.getZoom() }));
+});
+const routeLayer = L.layerGroup().addTo(map);
+const infoLayer = L.layerGroup().addTo(map);
+const barrierLayer = L.layerGroup().addTo(map);
+
+// ---------- Start / destination ----------
+const points = { from: null, to: null };
+const markers = { from: null, to: null };
+function pinIcon(letter, color) {
+  return L.divIcon({ className: '', html: `<div class="pinicon" style="background:${color};width:30px;height:30px">${letter}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
+}
+function setPoint(which, lat, lon, label) {
+  points[which] = { lat, lon, label };
+  $('#' + which).value = label;
+  if (markers[which]) map.removeLayer(markers[which]);
+  markers[which] = L.marker([lat, lon], {
+    icon: pinIcon(which === 'from' ? 'A' : 'B', which === 'from' ? 'var(--green)' : 'var(--red)'),
+    keyboard: false, title: (which === 'from' ? 'Start: ' : 'Destination: ') + label
+  }).addTo(map);
+  $('#suggest-' + which).innerHTML = '';
+}
+
+async function geocode(which) {
+  const text = $('#' + which).value.trim();
+  const list = $('#suggest-' + which);
+  if (!text) return;
+  if (!apiKey) { openSettings(); return; }
+  status('Searching…');
+  const c = map.getCenter();
+  const url = `${ORS}/geocode/search?api_key=${encodeURIComponent(apiKey)}&text=${encodeURIComponent(text)}` +
+              `&boundary.country=AU&size=6&focus.point.lat=${c.lat}&focus.point.lon=${c.lng}`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'Your OpenRouteService key was not accepted. Check it in ⚙️ settings.' : 'Search failed (' + res.status + ').');
+    const data = await res.json();
+    list.innerHTML = '';
+    if (!data.features?.length) { status('No places found. Try adding the suburb.', 'error'); return; }
+    status('');
+    for (const f of data.features) {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.textContent = f.properties.label;
+      b.onclick = () => {
+        const [lon, lat] = f.geometry.coordinates;
+        setPoint(which, lat, lon, f.properties.label);
+        map.setView([lat, lon], Math.max(map.getZoom(), 16));
+      };
+      li.appendChild(b); list.appendChild(li);
+    }
+    list.querySelector('button').focus();
+  } catch (e) { status(e.message, 'error'); }
+}
+for (const w of ['from', 'to']) {
+  $('#' + w).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); geocode(w); } });
+  $('#' + w).addEventListener('search', () => geocode(w));
+}
+
+$('#locate').onclick = () => {
+  if (!navigator.geolocation) { status('Location is not available on this device.', 'error'); return; }
+  status('Finding your location…');
+  navigator.geolocation.getCurrentPosition(p => {
+    setPoint('from', p.coords.latitude, p.coords.longitude, 'My location');
+    map.setView([p.coords.latitude, p.coords.longitude], 17);
+    status('');
+  }, () => status('Could not get your location. Check Settings › Privacy › Location Services › Safari.', 'error'),
+  { enableHighAccuracy: true, timeout: 15000 });
+};
+$('#swap').onclick = () => {
+  const a = points.from, b = points.to;
+  for (const [w, p] of [['from', b], ['to', a]]) {
+    if (p) setPoint(w, p.lat, p.lon, p.label);
+    else { points[w] = null; $('#' + w).value = ''; if (markers[w]) { map.removeLayer(markers[w]); markers[w] = null; } }
+  }
+};
+
+// Tap the map: choose start / destination / what's here
+map.on('click', e => {
+  const { lat, lng } = e.latlng;
+  const div = document.createElement('div');
+  div.className = 'popup-btns';
+  const mk = (txt, fn) => { const b = document.createElement('button'); b.textContent = txt; b.onclick = () => { map.closePopup(); fn(); }; div.appendChild(b); };
+  const label = `Map point (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+  mk('Start here', () => setPoint('from', lat, lng, label));
+  mk('Go here', () => { setPoint('to', lat, lng, label); if (points.from) findRoute(); });
+  mk("What's here? (entrances, access)", () => whatsHere(lat, lng));
+  L.popup().setLatLng(e.latlng).setContent(div).openOn(map);
+});
+
+// ---------- Routing ----------
+let routes = [], selected = 0;
+const STEEP_LABEL = { 0: 'flat (under 1%)', 1: 'gentle (1–3%)', 2: 'moderate (4–6%)', 3: 'steep (7–11%)', 4: 'very steep (12–15%)', 5: 'extremely steep (16%+)' };
+const SURFACE = { 0:'Unknown',1:'Paved',2:'Unpaved',3:'Asphalt',4:'Concrete',5:'Cobblestone',6:'Metal',7:'Wood',8:'Compacted gravel',9:'Fine gravel',10:'Gravel',11:'Dirt',12:'Ground',13:'Ice',14:'Paving stones',15:'Sand',16:'Woodchips',17:'Grass',18:'Grass paver' };
+const ROUGH = new Set([2, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18]);
+function slopeColor(v) {
+  const a = Math.abs(v);
+  return a <= 1 ? '#1a9641' : a === 2 ? '#e6a100' : a === 3 ? '#e8590c' : '#c00000';
+}
+function fmtDist(m) { return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km'; }
+function fmtTime(s) { const m = Math.round(s / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+function hav(a, b) {
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (b[1] - a[1]) * r, dLon = (b[0] - a[0]) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+$('#go').onclick = () => findRoute();
+
+async function findRoute() {
+  if (!apiKey) { status('First add your free OpenRouteService key.', 'error'); openSettings(); return; }
+  if (!points.from || !points.to) {
+    status('Choose a start and destination: search above, or tap the map.', 'error'); return;
+  }
+  status('Finding a step-free route…');
+  const restrictions = {
+    maximum_incline: Number(settings.incline),
+    maximum_sloped_kerb: Number(settings.kerb),
+    surface_type: settings.surface
+  };
+  if (settings.width) restrictions.minimum_width = Number(settings.width);
+  if (settings.knownSurface) restrictions.surface_quality_known = true;
+  const body = {
+    coordinates: [[points.from.lon, points.from.lat], [points.to.lon, points.to.lat]],
+    elevation: true,
+    instructions: true,
+    language: 'en',
+    units: 'm',
+    extra_info: ['steepness', 'surface', 'waytype'],
+    options: { profile_params: { restrictions } }
+  };
+  if (settings.alternatives) body.alternative_routes = { target_count: 3, weight_factor: 1.6, share_factor: 0.6 };
+
+  try {
+    let data = await orsRoute(body);
+    if (data.error && body.alternative_routes) {           // alternatives aren't allowed for long trips — retry without
+      delete body.alternative_routes;
+      data = await orsRoute(body);
+    }
+    if (data.error) throw new Error(routeError(data.error));
+    routes = data.features || [];
+    if (!routes.length) throw new Error('No route found.');
+    selected = 0;
+    status(routes.length > 1 ? `Found ${routes.length} step-free routes. Route 1 is shown in colour.` : 'Found a step-free route.');
+    drawRoutes(true);
+    renderRoutes();
+  } catch (e) {
+    status(e.message, 'error');
+  }
+}
+async function orsRoute(body) {
+  const res = await fetch(`${ORS}/v2/directions/wheelchair/geojson`, {
+    method: 'POST',
+    headers: { 'Authorization': apiKey, 'Content-Type': 'application/json', 'Accept': 'application/geo+json' },
+    body: JSON.stringify(body)
+  });
+  if (res.status === 401 || res.status === 403) throw new Error('Your OpenRouteService key was not accepted. Check it in ⚙️ settings.');
+  if (res.status === 429) throw new Error('Too many requests today on the free key. Try again later.');
+  const data = await res.json().catch(() => ({ error: { message: 'Unexpected reply (' + res.status + ')' } }));
+  return data;
+}
+function routeError(err) {
+  const code = err.code, msg = err.message || String(err);
+  if (code === 2010) return 'The start or destination is too far from a mapped path. Try a point closer to a footpath or street.';
+  if (code === 2009) return 'No step-free route found with your chair settings. Try allowing steeper slopes or higher kerbs in ⚙️, or choose points closer together.';
+  if (code === 2004) return 'That trip is too long for the free service. Try a shorter trip.';
+  return 'Route problem: ' + msg;
+}
+
+function analyse(r) {
+  const c = r.geometry.coordinates;
+  const seg = []; for (let i = 0; i < c.length - 1; i++) seg.push(hav(c[i], c[i + 1]));
+  const sumRange = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += seg[i] || 0; return s; };
+  const total = seg.reduce((a, b) => a + b, 0) || 1;
+  const ex = r.properties.extras || {};
+  let maxSteep = 0, steepDist = 0;
+  for (const [a, b, v] of ex.steepness?.values || []) {
+    maxSteep = Math.max(maxSteep, Math.abs(v));
+    if (Math.abs(v) >= 3) steepDist += sumRange(a, b);
+  }
+  let unknownSurf = 0, rough = 0; const roughNames = new Set();
+  for (const [a, b, v] of ex.surface?.values || []) {
+    const d = sumRange(a, b);
+    if (v === 0) unknownSurf += d;
+    if (ROUGH.has(v)) { rough += d; roughNames.add(SURFACE[v]); }
+  }
+  let steps = 0;
+  for (const [a, b, v] of ex.waytype?.values || []) if (v === 8) steps += sumRange(a, b);
+  return {
+    distance: r.properties.summary?.distance ?? total, duration: r.properties.summary?.duration ?? 0,
+    ascent: r.properties.ascent, descent: r.properties.descent,
+    maxSteep, steepDist, knownPct: Math.round(100 * (1 - unknownSurf / total)),
+    rough, roughNames: [...roughNames], steps
+  };
+}
+
+function drawRoutes(fit) {
+  routeLayer.clearLayers();
+  routes.forEach((r, i) => {
+    if (i === selected) return;
+    L.polyline(r.geometry.coordinates.map(c => [c[1], c[0]]), { color: '#555', weight: 7, opacity: .55, dashArray: '8 10' })
+      .on('click', ev => { L.DomEvent.stop(ev); selectRoute(i); }).addTo(routeLayer);
+  });
+  const r = routes[selected]; if (!r) return;
+  const c = r.geometry.coordinates;
+  const ll = c.map(p => [p[1], p[0]]);
+  L.polyline(ll, { color: '#000', weight: 12, opacity: .45 }).addTo(routeLayer);
+  const st = r.properties.extras?.steepness?.values || [[0, c.length - 1, 0]];
+  for (const [a, b, v] of st) {
+    L.polyline(ll.slice(a, b + 1), { color: slopeColor(v), weight: 7, opacity: 1 })
+      .bindTooltip('Slope: ' + STEEP_LABEL[Math.abs(v)], { sticky: true }).addTo(routeLayer);
+  }
+  if (fit) map.fitBounds(L.latLngBounds(ll), { padding: [30, 30] });
+}
+function selectRoute(i) {
+  selected = i; drawRoutes(false); renderRoutes();
+  status(`Showing route ${i + 1}.`);
+}
+
+function renderRoutes() {
+  const sheet = $('#sheet');
+  let html = `<div class="legend" aria-label="Slope colours">
+    <span style="--c:#1a9641">Flat/gentle</span><span style="--c:#e6a100">4–6%</span>
+    <span style="--c:#e8590c">7–11%</span><span style="--c:#c00000">12%+</span>
+    <span style="--c:#777">Other routes (tap to pick)</span></div>`;
+  routes.forEach((r, i) => {
+    const a = analyse(r);
+    const warns = [];
+    if (a.steps > 0) warns.push(`Includes ${fmtDist(a.steps)} tagged as steps – check carefully`);
+    if (a.steepDist > 0) warns.push(`${fmtDist(a.steepDist)} is 7% or steeper`);
+    if (a.rough > 0) warns.push(`${fmtDist(a.rough)} on rough surface (${a.roughNames.join(', ')})`);
+    if (a.knownPct < 60) warns.push('Surface unknown for much of this route – data may be incomplete');
+    const stepsList = (r.properties.segments || []).flatMap(s => s.steps || [])
+      .map(s => `<li>${esc(s.instruction)}${s.distance ? ' – ' + fmtDist(s.distance) : ''}</li>`).join('');
+    html += `<div class="card ${i === selected ? 'selected' : ''}">
+      <h3>Route ${i + 1}${i === 0 ? ' (best match)' : ''}: ${fmtDist(a.distance)} · about ${fmtTime(a.duration)}</h3>
+      <ul>
+        <li>No stairs: avoided using OpenStreetMap data</li>
+        <li>Steepest part: <strong>${STEEP_LABEL[a.maxSteep]}</strong></li>
+        ${a.ascent != null ? `<li>Total climb ${Math.round(a.ascent)} m · descent ${Math.round(a.descent)} m</li>` : ''}
+        <li>Surface known for ${a.knownPct}% of the route</li>
+        ${warns.map(w => `<li class="warn">⚠️ ${esc(w)}</li>`).join('')}
+      </ul>
+      ${i !== selected ? `<button data-sel="${i}">Show this route on the map</button>` : ''}
+      <details><summary>Turn-by-turn directions</summary><ol class="steps">${stepsList}</ol></details>
+    </div>`;
+  });
+  html += `<p class="hint" style="font-size:15px">Routes use OpenStreetMap data, which can be incomplete. Found a barrier?
+    Tap the map → "What's here?" → "Report a problem".</p>`;
+  sheet.innerHTML = html;
+  sheet.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => selectRoute(Number(b.dataset.sel)));
+  sheet.scrollTop = 0;
+}
+
+// ---------- What's here? (OpenStreetMap accessibility info via Overpass) ----------
+async function overpass(q, signal) {
+  const res = await fetch(OVERPASS, { method: 'POST', body: 'data=' + encodeURIComponent(q),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal });
+  if (!res.ok) throw new Error(res.status === 429 || res.status === 504 ? 'The OpenStreetMap info service is busy. Try again in a minute.' : 'Info lookup failed (' + res.status + ').');
+  return res.json();
+}
+function wcBadge(v) {
+  const map_ = { yes: ['yes', 'Wheelchair: yes'], designated: ['yes', 'Wheelchair: yes'], limited: ['limited', 'Wheelchair: partly'], no: ['no', 'Wheelchair: no'] };
+  const [cls, txt] = map_[v] || ['unknown', 'Wheelchair: unknown'];
+  return `<span class="badge b-${cls}">${txt}</span>`;
+}
+function describe(t) {
+  if (t.highway === 'steps') return 'Stairs';
+  if (t.entrance) return (t.name ? t.name + ' – ' : '') + 'Entrance' + (t.entrance !== 'yes' ? ` (${t.entrance})` : '');
+  return t.name || t['addr:housename'] || (t.amenity || t.shop || t.tourism || t.leisure || t.building || 'Place').replace(/_/g, ' ');
+}
+function details(t) {
+  const d = [];
+  if (t.highway === 'steps') {
+    d.push(t.step_count ? `${t.step_count} steps` : 'Number of steps unknown');
+    if (t.ramp === 'yes' || t['ramp:wheelchair'] === 'yes') d.push('Has a wheelchair ramp alongside');
+    if (t.handrail) d.push('Handrail: ' + t.handrail);
+  } else {
+    if (t.step_count) d.push(t.step_count === '0' ? 'No steps' : `${t.step_count} step(s) at entrance`);
+    if (t['ramp:wheelchair'] === 'yes' || t.ramp === 'yes') d.push('Ramp available');
+    if (t.automatic_door && t.automatic_door !== 'no') d.push('Automatic door');
+    else if (t.door) d.push('Door: ' + t.door);
+    if (t.width) d.push('Width: ' + t.width + ' m');
+    if (t.kerb) d.push('Kerb: ' + t.kerb);
+    if (t['toilets:wheelchair']) d.push('Accessible toilet: ' + t['toilets:wheelchair']);
+    if (t.level) d.push('Level: ' + t.level);
+  }
+  if (t['wheelchair:description']) d.push(t['wheelchair:description']);
+  return d;
+}
+async function whatsHere(lat, lon) {
+  infoLayer.clearLayers();
+  status('Looking up accessibility info here…');
+  const q = `[out:json][timeout:20];(
+    nwr(around:40,${lat},${lon})["wheelchair"];
+    node(around:40,${lat},${lon})["entrance"];
+    way(around:40,${lat},${lon})["highway"="steps"];
+  );out tags center 40;`;
+  try {
+    const data = await overpass(q);
+    const els = (data.elements || []).map(e => ({ ...e, lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon }))
+      .filter(e => e.tags && e.lat != null);
+    const rank = e => e.tags.entrance ? 0 : e.tags.highway === 'steps' ? 2 : 1;
+    els.sort((a, b) => rank(a) - rank(b) || hav([lon, lat], [a.lon, a.lat]) - hav([lon, lat], [b.lon, b.lat]));
+    const noteUrl = `https://www.openstreetmap.org/note/new#map=19/${lat.toFixed(6)}/${lon.toFixed(6)}`;
+    let html = `<h3 style="margin:8px 0">What's here (within 40 m)</h3>`;
+    if (!els.length) html += `<p>No accessibility information is mapped here yet. That means <strong>unknown</strong>, not accessible.</p>`;
+    for (const e of els) {
+      const t = e.tags;
+      const isSteps = t.highway === 'steps';
+      L.circleMarker([e.lat, e.lon], {
+        radius: 9, weight: 3, color: '#fff', fillOpacity: 1,
+        fillColor: isSteps ? '#c00000' : ({ yes: '#1a7f37', designated: '#1a7f37', limited: '#b86e00', no: '#b00020' }[t.wheelchair] || '#5f6368')
+      }).bindTooltip(describe(t)).addTo(infoLayer);
+      const d = details(t);
+      html += `<div class="card"><h3>${isSteps ? '🪜 ' : t.entrance ? '🚪 ' : ''}${esc(describe(t))}</h3>
+        ${isSteps ? '<span class="badge b-no">Stairs – not wheelchair accessible</span>' : wcBadge(t.wheelchair)}
+        ${d.length ? `<ul>${d.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${t.website ? `<p><a href="${esc(t.website)}" target="_blank" rel="noopener">Website</a></p>` : ''}
+      </div>`;
+    }
+    html += `<p><a href="${noteUrl}" target="_blank" rel="noopener"><button>Report a problem or add info here</button></a></p>
+      <p class="hint" style="font-size:15px">Reports go to OpenStreetMap, so volunteers can fix the map for everyone.</p>`;
+    $('#sheet').innerHTML = html;
+    $('#sheet').scrollTop = 0;
+    status(els.length ? `Found ${els.length} item(s) nearby.` : 'Nothing mapped here yet.');
+  } catch (e) { status(e.message, 'error'); }
+}
+
+// ---------- Stairs & entrances overlay ----------
+let barrierCtl = null, barrierTimer = null;
+$('#showBarriers').checked = localStorage.getItem('sf_barriers') === '1';
+$('#showBarriers').onchange = () => {
+  localStorage.setItem('sf_barriers', $('#showBarriers').checked ? '1' : '0');
+  if (!$('#showBarriers').checked) { barrierLayer.clearLayers(); status(''); } else loadBarriers();
+};
+map.on('moveend', () => { clearTimeout(barrierTimer); barrierTimer = setTimeout(loadBarriers, 700); });
+async function loadBarriers() {
+  if (!$('#showBarriers').checked) return;
+  if (map.getZoom() < 16) { barrierLayer.clearLayers(); status('Zoom in closer to see stairs and entrances.'); return; }
+  if (barrierCtl) barrierCtl.abort();
+  barrierCtl = new AbortController();
+  const b = map.getBounds();
+  const bbox = `${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}`;
+  const q = `[out:json][timeout:20];(way["highway"="steps"](${bbox});node["entrance"](${bbox});node["wheelchair"](${bbox}););out geom 500;`;
+  try {
+    const data = await overpass(q, barrierCtl.signal);
+    barrierLayer.clearLayers();
+    let n = 0;
+    for (const e of data.elements || []) {
+      const t = e.tags || {};
+      if (e.type === 'way' && e.geometry) {
+        L.polyline(e.geometry.map(p => [p.lat, p.lon]), { color: '#c00000', weight: 8, opacity: .9 })
+          .bindTooltip('Stairs' + (t.step_count ? ` (${t.step_count} steps)` : '') + ((t.ramp === 'yes' || t['ramp:wheelchair'] === 'yes') ? ' – ramp alongside' : ''))
+          .addTo(barrierLayer); n++;
+      } else if (e.type === 'node') {
+        const col = { yes: '#1a7f37', designated: '#1a7f37', limited: '#b86e00', no: '#b00020' }[t.wheelchair] || '#5f6368';
+        L.circleMarker([e.lat, e.lon], { radius: t.entrance ? 7 : 6, weight: 2, color: '#fff', fillColor: col, fillOpacity: 1 })
+          .bindTooltip(describe(t) + ' – wheelchair: ' + (t.wheelchair || 'unknown'))
+          .on('click', ev => { L.DomEvent.stop(ev); whatsHere(e.lat, e.lon); })
+          .addTo(barrierLayer); n++;
+      }
+    }
+    status(`Showing ${n} stairs/entrances/places. Red lines = stairs. Dots: green yes, orange partly, red no, grey unknown.`);
+  } catch (e) { if (e.name !== 'AbortError') status(e.message, 'error'); }
+}
+
+// ---------- Start up ----------
+if (!apiKey) {
+  status('Welcome! Tap ⚙️ to add your free OpenRouteService key and set up your chair.', 'info');
+  setTimeout(openSettings, 400);
+} else if ($('#showBarriers').checked) loadBarriers();
+</script>
+</body>
+</html>
